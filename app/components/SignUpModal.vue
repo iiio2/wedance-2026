@@ -58,8 +58,12 @@ const AUTH_TABS = [
   { value: 'login', label: 'Sign in', testid: 'auth-tab-signin' },
 ] as const
 
-/** Why this popup opened ("Join to make your dance plan"), shown under the tabs; null = the tabs say it all. */
-const reason = computed(() => (mode.value === 'register' && props.action !== 'signin' ? headlines[props.action] ?? null : null))
+/** Why this popup opened ("Join to make your dance plan"); null = the tabs say it all. */
+const joinReason = computed(() => (props.action === 'signin' ? null : headlines[props.action] ?? null))
+const LOGIN_REASON = 'Welcome back'
+// Size the heading for both tabs so a wrapped title keeps the shared fields in place.
+const reason = computed(() => (joinReason.value ? (isRegister.value ? joinReason.value : LOGIN_REASON) : null))
+const otherReason = computed(() => (joinReason.value ? (isRegister.value ? LOGIN_REASON : joinReason.value) : null))
 
 // signin action → start in login mode; every other action is a "join" prompt →
 // start in register mode. The user can flip to recovery via "Forgot password?".
@@ -112,6 +116,7 @@ function resetForm() {
   error.value = ''
   showPassword.value = false
   recoveryResult.value = null
+  recoveryMinHeight.value = null
   hasPrefillName.value = false
   resetValidation()
 }
@@ -139,7 +144,14 @@ function switchMode(next: Mode) {
   resetValidation()
 }
 
+// Recovery is shorter than Sign in. Keep the window at the height it had when
+// "Forgot password?" was clicked, so it doesn't shrink and jump, and stays
+// that height through the result messages and back to Sign in.
+const authFormEl = ref<HTMLFormElement>()
+const recoveryMinHeight = ref<number | null>(null)
+
 function openRecovery() {
+  recoveryMinHeight.value = authFormEl.value?.closest('[role="dialog"]')?.getBoundingClientRect().height ?? null
   switchMode('recovery')
   // Move focus to the recovery email input once it renders.
   focusById('recovery-email')
@@ -238,13 +250,15 @@ async function handleRecovery() {
   <!-- Full screen on phones (it scrolls, so the keyboard never hides a field or the button); a centred window from sm up. -->
   <Dialog :open="open" @update:open="emit('update:open', $event)">
     <DialogContent
-      class="block left-0 top-0 translate-x-0 translate-y-0 h-dvh max-w-none overflow-y-auto overscroll-contain rounded-none sm:left-1/2 sm:top-1/2 sm:-translate-x-1/2 sm:-translate-y-1/2 sm:h-auto sm:max-h-[90dvh] sm:max-w-md sm:rounded-lg border-0 p-0 gap-0 [&>button]:top-4 [&>button]:right-4 bg-background text-foreground font-display"
+      class="flex flex-col left-0 top-0 translate-x-0 translate-y-0 h-dvh max-w-none overflow-y-auto overscroll-contain rounded-none sm:left-1/2 sm:top-1/2 sm:-translate-x-1/2 sm:-translate-y-1/2 sm:h-auto sm:max-h-[90dvh] sm:max-w-md sm:overflow-hidden sm:rounded-lg border-0 p-0 gap-0 [&>button]:top-4 [&>button]:right-4 bg-background text-foreground font-display"
+      :style="isRecovery && recoveryMinHeight ? { minHeight: `${recoveryMinHeight}px` } : undefined"
     >
       <!-- Join / Sign in: real tabs across the top. The open one sits on the form's
            background with a red top edge; the other is shaded behind it. The
            last cell keeps the close button clear of the tabs. -->
       <Tabs
         v-if="!isRecovery"
+        class="shrink-0"
         :model-value="isRegister ? 'register' : 'login'"
         @update:model-value="(v: string | number) => switchMode(v as Mode)"
       >
@@ -262,112 +276,131 @@ async function handleRecovery() {
         </TabsList>
       </Tabs>
       <!-- Recovery: the accent bar instead of the tabs. -->
-      <div v-else class="h-1.5 bg-primary" />
+      <div v-else class="h-1.5 shrink-0 bg-primary" />
 
-      <div class="px-6 pb-6" :class="isRecovery ? 'pt-4' : 'pt-5'">
-        <!-- ============================ RECOVERY ============================ -->
-        <template v-if="isRecovery">
-          <DialogHeader class="text-left space-y-1">
-            <div class="text-eyebrow uppercase tracking-[0.3em] font-bold text-secondary">
-              Account recovery
-            </div>
-            <DialogTitle class="text-2xl leading-tight text-foreground font-display">
-              {{ recoveryTitle }}
-            </DialogTitle>
-            <DialogDescription class="text-muted-foreground font-sans">
-              {{ recoveryDescription }}
-            </DialogDescription>
-          </DialogHeader>
+      <div
+        class="flex flex-col sm:min-h-0 sm:flex-1"
+        :class="isRecovery ? 'flex-1' : 'min-h-[25rem] sm:min-h-0'"
+      >
+        <!-- ============================ RECOVERY ============================
+             Same shape as Join / Sign in: the content scrolls, the buttons stay
+             pinned at the bottom. -->
+        <form v-if="isRecovery" class="flex flex-1 flex-col sm:min-h-0" novalidate @submit.prevent="!recoveryResult && handleRecovery()">
+          <div class="flex flex-1 flex-col gap-4 px-6 pt-5 pb-1 sm:overflow-y-auto">
+            <DialogHeader class="text-left space-y-1">
+              <div class="text-eyebrow uppercase tracking-[0.3em] font-bold text-secondary">
+                Account recovery
+              </div>
+              <DialogTitle class="text-2xl leading-tight text-foreground font-display">
+                {{ recoveryTitle }}
+              </DialogTitle>
+              <DialogDescription class="text-muted-foreground font-sans">
+                {{ recoveryDescription }}
+              </DialogDescription>
+            </DialogHeader>
 
-          <!-- Recovery form -->
-          <form v-if="!recoveryResult" class="space-y-4 pt-4" novalidate @submit.prevent="handleRecovery">
-            <Field id="recovery-email" label="Email" :error="recoveryForm.errors.email">
-              <Input
-                v-model="form.email"
-                type="email"
-                placeholder="you@example.com"
-                autocomplete="email"
-                required
-                v-bind="recoveryForm.fieldAttrs('email', 'recovery-email-error')"
-              />
-            </Field>
+            <!-- Ask for the email -->
+            <template v-if="!recoveryResult">
+              <Field id="recovery-email" label="Email" :error="recoveryForm.errors.email">
+                <Input
+                  v-model="form.email"
+                  type="email"
+                  placeholder="you@example.com"
+                  autocomplete="email"
+                  required
+                  v-bind="recoveryForm.fieldAttrs('email', 'recovery-email-error')"
+                />
+              </Field>
 
-            <p v-if="error" class="text-sm font-bold text-destructive font-sans">
-              {{ error }}
-            </p>
+              <p v-if="error" class="text-sm font-bold text-destructive font-sans">
+                {{ error }}
+              </p>
+            </template>
 
-            <Button type="submit" variant="pill" size="lg" class="w-full px-5 font-sans" :loading="loading">
-              {{ loading ? 'Sending…' : 'Send me a reset link' }}
-            </Button>
-
-            <p class="text-center text-sm pt-1 text-muted-foreground font-sans">
-              <Button type="button" variant="link" class="h-auto p-0 font-bold underline" @click="backToLogin">
-                Back to login
-              </Button>
-            </p>
-          </form>
-
-          <!-- No account for that email: point to sign-up instead -->
-          <div v-else-if="recoveryResult === 'no-account'" class="space-y-4 pt-4">
+            <!-- No account for that email: point to sign-up instead -->
             <div
+              v-else-if="recoveryResult === 'no-account'"
               role="status"
               class="rounded-2xl px-4 py-4 text-sm bg-white border border-border text-foreground font-sans"
             >
               There's no WeDance account for <span class="font-bold">{{ form.email.trim() }}</span>.
               Check the spelling, or create a free account with this email.
             </div>
-            <Button type="button" variant="pill" size="lg" class="w-full px-5 font-sans" @click="registerInstead">
-              Create an account
-            </Button>
-            <p class="text-center text-sm text-muted-foreground font-sans">
-              <Button type="button" variant="link" class="h-auto p-0 font-bold underline" @click="tryAnotherEmail">
-                Try another email
-              </Button>
-              <span class="mx-2" aria-hidden="true">·</span>
-              <Button type="button" variant="link" class="h-auto p-0 font-bold underline" @click="backToLogin">
-                Back to login
-              </Button>
-            </p>
-          </div>
 
-          <!-- Recovery confirmation -->
-          <div v-else class="space-y-4 pt-4">
+            <!-- Link sent -->
             <div
+              v-else
               role="status"
               class="rounded-2xl px-4 py-4 text-sm bg-white border border-success/33 text-foreground font-sans"
             >
               A password reset link is on its way to <span class="font-bold">{{ form.email.trim() }}</span>.
               The link expires in 15 minutes.
             </div>
+          </div>
+
+          <!-- Pinned buttons -->
+          <div class="shrink-0 space-y-3 px-6 pt-4 pb-6">
+            <Button v-if="!recoveryResult" type="submit" variant="pill" size="lg" class="w-full px-5 font-sans" :loading="loading">
+              {{ loading ? 'Sending…' : 'Send me a reset link' }}
+            </Button>
+            <Button
+              v-else-if="recoveryResult === 'no-account'"
+              type="button"
+              variant="pill"
+              size="lg"
+              class="w-full px-5 font-sans"
+              @click="registerInstead"
+            >
+              Create an account
+            </Button>
+
             <p class="text-center text-sm text-muted-foreground font-sans">
+              <template v-if="recoveryResult === 'no-account'">
+                <Button type="button" variant="link" class="h-auto p-0 font-bold underline" @click="tryAnotherEmail">
+                  Try another email
+                </Button>
+                <span class="mx-2" aria-hidden="true">·</span>
+              </template>
               <Button type="button" variant="link" class="h-auto p-0 font-bold underline" @click="backToLogin">
                 Back to login
               </Button>
             </p>
           </div>
-        </template>
+        </form>
 
-        <!-- ======================= LOGIN / REGISTER ======================= -->
-        <template v-else>
+        <form v-else ref="authFormEl" class="flex flex-1 flex-col sm:min-h-0" novalidate @submit.prevent="handleSubmit">
+          <div class="flex flex-1 flex-col gap-4 px-6 pt-6 pb-1 sm:overflow-y-auto">
+            <DialogHeader :class="reason ? 'text-left' : 'sr-only'">
+              <DialogTitle v-if="reason" class="grid text-2xl leading-tight text-foreground font-display">
+                <span class="col-start-1 row-start-1">{{ reason }}</span>
+                <span class="invisible col-start-1 row-start-1" aria-hidden="true">{{ otherReason }}</span>
+              </DialogTitle>
+              <DialogTitle v-else>
+                {{ isRegister ? 'Join WeDance' : 'Sign in to WeDance' }}
+              </DialogTitle>
+              <DialogDescription class="sr-only">
+                {{ isRegister ? 'Create your account with email and password.' : 'Enter your email and password.' }}
+              </DialogDescription>
+            </DialogHeader>
 
-          <!-- The tabs already say Join / Sign in: a heading only when it adds why. -->
-          <DialogHeader class="text-left">
-            <DialogTitle :class="reason ? 'text-2xl leading-tight text-foreground font-display' : 'sr-only'">
-              {{ reason ?? (isRegister ? 'Join WeDance' : 'Sign in to WeDance') }}
-            </DialogTitle>
-            <DialogDescription class="sr-only">
-              {{ isRegister ? 'Create your account with email and password.' : 'Enter your email and password.' }}
-            </DialogDescription>
-          </DialogHeader>
-
-          <form class="space-y-4" :class="reason ? 'pt-4' : 'pt-1'" novalidate @submit.prevent="handleSubmit">
-            <!-- Name (register only, unless prefilled) -->
-            <Field v-if="isRegister && !hasPrefillName" id="auth-name" label="Name" :error="authForm.errors.name">
+            <!-- Name (register only, unless prefilled) comes first, as people expect.
+                 On Sign in it stays in the layout, invisible, inert and moved to the
+                 end, so both tabs are the same height and switching never resizes
+                 the window or moves the tabs. -->
+            <Field
+              v-if="!hasPrefillName"
+              id="auth-name"
+              label="Name"
+              :error="registerForm.errors.name"
+              :class="isRegister ? '' : 'invisible order-last'"
+              :inert="!isRegister"
+              :aria-hidden="isRegister ? undefined : 'true'"
+            >
               <Input
                 v-model="form.name"
                 placeholder="Your name"
                 autocomplete="name"
-                v-bind="authForm.fieldAttrs('name', 'auth-name-error')"
+                v-bind="registerForm.fieldAttrs('name', 'auth-name-error')"
               />
             </Field>
 
@@ -424,14 +457,16 @@ async function handleRecovery() {
             <p v-if="error" class="text-sm font-bold text-destructive font-sans">
               {{ error }}
             </p>
+          </div>
 
+          <div class="shrink-0 px-6 pt-4 pb-6">
             <Button type="submit" variant="pill" size="lg" class="w-full px-5 font-sans" :loading="loading">
               {{ loading
                 ? (isRegister ? 'Creating account…' : 'Signing in…')
                 : (isRegister ? 'Create account' : 'Sign in') }}
             </Button>
-          </form>
-        </template>
+          </div>
+        </form>
       </div>
     </DialogContent>
   </Dialog>
