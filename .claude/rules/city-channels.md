@@ -31,7 +31,8 @@ everywhere). Tools: Business → the page → "WeDance <city>" → `/business/ne
   Instagram). "Check bot" = `getChat` + `getChatMember`.
 - **Local groups grow with the community**: `communityGroup.submit` (any signed-in dancer, "Share a group" in
   `CommunityGroupsSection`) → `status='pending'` → city admins approve/decline (`pending` / `review`); listed with
-  "added by <first name>". Dedupe on `invite_key` (`shared/utils/communityGroups.ts` `inviteKey`, unique index).
+  "added by <first name>". A new group (not a duplicate link) also emails every WeDance admin except the
+  submitter (`notifyAdmins`, RAZ-1104). Dedupe on `invite_key` (`shared/utils/communityGroups.ts` `inviteKey`, unique index).
   `checkLinks` fetches only chat.whatsapp.com / t.me invite pages (`server/utils/groupLinkCheck.ts`): a dead link is
   hidden from the city page (`link_status='dead'`); a batch that comes back >80% dead changes nothing. WhatsApp is
   'dead' only when BOTH `og:title` and `invite_link_type_v2` are empty (any mix = 'unknown'); checked on real working

@@ -6,6 +6,7 @@ import { router, protectedProcedure, adminProcedure } from '../trpc'
 import { profiles, profileMembers, profileClaims, profileAccessLog, dancers } from '../../database/schema'
 import { profileByHandle, membershipOf, requireOwner, keepAnOwner, grant, logAccess, assertProfileGranted } from '../../utils/profileAccess'
 import { sendAccessDecisionEmail, sendInfoRequiredEmail } from '../../utils/email'
+import { claimNeedsAdminEmail, notifyAdmins } from '../../utils/adminNotify'
 import { profileGroup, trackServer } from '../../utils/posthog'
 
 /**
@@ -92,6 +93,8 @@ export const businessTeamRouter = router({
         throw new TRPCError({ code: 'CONFLICT', message: 'Someone already manages this profile. Ask to join the team, or tell us it’s yours.' })
       }
       const requestedRole = kind === 'join' ? input.role : 'owner'
+      const [prior] = await ctx.db.select({ status: profileClaims.status }).from(profileClaims)
+        .where(and(eq(profileClaims.profileId, p.id), eq(profileClaims.dancerId, ctx.dancerId))).limit(1)
       const values = {
         kind, requestedRole, title: input.title ?? null, message: input.message,
         evidence: input.evidence, evidenceType: input.evidenceType,
@@ -102,6 +105,17 @@ export const businessTeamRouter = router({
         .onConflictDoUpdate({ target: [profileClaims.profileId, profileClaims.dancerId], set: values })
       await logAccess(ctx.db, { profileId: p.id, actorId: ctx.dancerId, subjectId: ctx.dancerId, action: 'requested', role: requestedRole, note: kind })
       trackServer(ctx, kind === 'join' ? 'team_join_requested' : 'profile_claim_requested', { profile: p.username, profile_type: p.type, kind, evidence_type: input.evidenceType, ...profileGroup(p.username) })
+      if (claimNeedsAdminEmail(kind, prior?.status ?? null)) {
+        const [who] = await ctx.db.select({ name: dancers.name }).from(dancers).where(eq(dancers.id, ctx.dancerId))
+        const first = (who?.name ?? '').trim().split(/\s+/)[0] || 'Someone'
+        const sent = await notifyAdmins(ctx.db, {
+          queue: 'claim',
+          kind: kind === 'reclaim' ? 'reclaim' : 'claim',
+          title: p.name,
+          line: `${first} asked to ${kind === 'reclaim' ? 'take back' : 'claim'} @${p.username}.`,
+        }, ctx.dancerId)
+        if (sent.emailed) trackServer(ctx, 'admin_notified', { queue: 'claim', emailed: sent.emailed })
+      }
       return { requested: true, kind, reviewer: kind === 'join' ? 'owners' as const : 'wedance' as const }
     }),
 

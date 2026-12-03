@@ -8,6 +8,7 @@ import { ADMIN_CONTACT_MAX, ADMIN_NAME_MAX, cleanAdminField } from '../../../sha
 import { citiesManagedBy, requireCityAdmin } from '../../utils/cityAccess'
 import { batchLooksBroken, checkInviteLink } from '../../utils/groupLinkCheck'
 import { trackServer } from '../../utils/posthog'
+import { notifyAdmins } from '../../utils/adminNotify'
 
 const PLATFORMS = GROUP_PLATFORMS
 // Submissions one person can have waiting at once (spam brake).
@@ -98,6 +99,12 @@ export const communityGroupRouter = router({
         status: 'pending', kind: 'community', verified: false,
       }).returning({ id: communityGroups.id })
       trackServer(ctx, 'community_group_submitted', { city: input.citySlug, platform: input.platform, duplicate: false })
+      const sent = await notifyAdmins(ctx.db, {
+        queue: 'group',
+        title: input.name,
+        line: `A ${input.platform} group in ${input.citySlug} is waiting for review.`,
+      }, ctx.dancerId)
+      if (sent.emailed) trackServer(ctx, 'admin_notified', { queue: 'group', emailed: sent.emailed })
       return { id: row!.id, duplicate: false, status: 'pending' as const }
     }),
 

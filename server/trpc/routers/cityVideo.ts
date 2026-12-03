@@ -6,6 +6,8 @@ import { cityVideos, videoVotes, cityBattleVotes, profiles } from '../../databas
 import { updateElo, INITIAL_ELO } from '../lib/elo'
 import { pairKey, selectNextPair } from '../lib/pairSelect'
 import { pickChampions } from '../lib/battleChampions'
+import { notifyAdmins } from '../../utils/adminNotify'
+import { trackServer } from '../../utils/posthog'
 
 /** Current competition month key, e.g. '2026-07' (UTC). */
 export function currentMonth(now: Date = new Date()): string {
@@ -309,6 +311,13 @@ export const cityVideoRouter = router({
           eloScore: INITIAL_ELO,
         })
         .returning({ id: cityVideos.id })
+
+      const sent = await notifyAdmins(ctx.db, {
+        queue: 'video',
+        title: input.title,
+        line: `A video for ${input.citySlug} is waiting for review.`,
+      }, ctx.dancerId ?? null)
+      if (sent.emailed) trackServer(ctx, 'admin_notified', { queue: 'video', emailed: sent.emailed })
 
       return { id: row!.id, status: 'pending' as const }
     }),

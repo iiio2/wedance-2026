@@ -6,11 +6,12 @@
  * then run end to end on 2026-11-14 (RAZ-898) with a test organiser page, a
  * venue and an artist on a local copy of the database. Not run yet: flyer,
  * content plan, Instagram, admin claim review, emails (RAZ-931). Re-read against
- * the code on 2026-11-20 (RAZ-1072). Shown at /docs/blueprints/event-setup.
+ * the code on 2026-12-03 (RAZ-1104): a new claim emails every WeDance admin.
+ * Shown at /docs/blueprints/event-setup.
  */
 import type { Blueprint, BpGap, BpLaneDef, BpPhaseDef, BpStep } from './blueprint'
 
-export const BLUEPRINT_UPDATED = '2026-11-21'
+export const BLUEPRINT_UPDATED = '2026-12-03'
 
 export type BpLane = 'organizer' | 'system' | 'venue' | 'artist' | 'dancers'
 export type BpPhase = 'page' | 'draft' | 'venue' | 'lineup' | 'flyer' | 'promote' | 'publish' | 'night'
@@ -42,8 +43,8 @@ export const bpSteps: BpStep<BpLane, BpPhase>[] = [
     note: '“Create your event” → /business/events/new, which with no page offers “Create a profile” (instant) or “Find my profile” (a claim). Create warns when the page already exists and points to “Claim it”; creating anyway makes a duplicate. Most organisers already have a synced page, so most land on the claim.' },
   { id: 'claim-request', phase: 'page', lane: 'organizer', name: 'Claim the page', status: 'live', marks: ['wait'], route: '/business/claim', code: 'businessTeam.requestAccess',
     note: '“Is this you? Claim this page” on /@handle → /business/claim: “This is me”, say how we can confirm it, pick an evidence type, “Send request”. It only files a request; the organiser can’t create events for that page until it’s approved.' },
-  { id: 'claim-review', phase: 'page', lane: 'system', name: 'Review the claim', status: 'partial', marks: ['wait', 'silent'], route: '/admin/claims', code: 'business.decideClaim → notifyDecision · admin.addPageOwner',
-    note: 'An admin approves, rejects or asks for more in /admin/claims, and the organiser gets an email either way. No one is alerted when a claim comes in, so it waits until an admin looks. When the organiser already has an account, admin.addPageOwner skips the claim.' },
+  { id: 'claim-review', phase: 'page', lane: 'system', name: 'Review the claim', status: 'partial', marks: ['wait'], route: '/admin/claims', code: 'business.decideClaim → notifyDecision · notifyAdmins · admin.addPageOwner',
+    note: 'An admin approves, rejects or asks for more in /admin/claims, and the organiser gets an email either way. Every WeDance admin is emailed when a claim or reclaim arrives (notifyAdmins, RAZ-1104), and again when one comes back from “more info” or a rejection. It still waits until an admin looks. When the organiser already has an account, admin.addPageOwner skips the claim.' },
 
   // Draft
   { id: 'start', phase: 'draft', lane: 'organizer', name: 'Start an event', status: 'live', marks: [], route: '/business/events/new', code: 'businessEvents.create · businessEvents.copy · eventImport.fromInstagram · MCP create_event', refs: ['#453', 'RAZ-939', 'RAZ-1024'],
@@ -126,8 +127,8 @@ export const bpSteps: BpStep<BpLane, BpPhase>[] = [
 
 export const bpGaps: BpGap[] = [
   { title: 'Getting the page waits on an admin',
-    why: 'Most organisers already have an unclaimed page, but taking it over is a request that sits in /admin/claims, and no admin is told it arrived. Whether we invited them or they came in from /for-organizers and pressed “Create your event”, the organiser hits a wall at step one.',
-    fix: 'A personal claim link for outreach (like the artist invite: confirm by email → owner while nobody runs the page), and an alert to admins on every new claim.',
+    why: 'Most organisers already have an unclaimed page. A claim now emails every WeDance admin (RAZ-1104), but it still sits in /admin/claims until someone opens it, and outreach is still a hand-written message. Whether we invited them or they came in from /for-organizers and pressed “Create your event”, the organiser hits a wall at step one.',
+    fix: 'A personal claim link for outreach (like the artist invite: confirm by email → owner while nobody runs the page).',
     steps: ['reach-out', 'self-serve', 'claim-request', 'claim-review'] },
   { title: 'The organiser is the messenger',
     why: 'WeDance can only email pages that have a team. For the rest (most synced venues and artists) the organiser copies each link into WhatsApp or Instagram, and WeDance can’t tell whether it arrived.',

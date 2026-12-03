@@ -9,13 +9,13 @@
  * (profile_owner_suggestions), artistInvites.claim / confirmEmail
  * (/confirm/<token>), business.merge (findLikelyDuplicates), the v3 / Instagram
  * fill rules (grant() sets profiles.claimed), rsvp.people / EventWhosComing,
- * /dance-card. Re-read against the code on 2026-11-25 (RAZ-1072): the steps
- * still match the claim, merge and faces code. Not run end to end with a test
+ * /dance-card. Re-read against the code on 2026-12-03 (RAZ-1104): a new claim
+ * or reclaim emails every WeDance admin. Not run end to end with a test
  * owner yet. Shown at /docs/blueprints/make-it-real.
  */
 import type { Blueprint, BpGap, BpLaneDef, BpPhaseDef, BpStep } from './blueprint'
 
-export const REAL_BLUEPRINT_UPDATED = '2026-11-25'
+export const REAL_BLUEPRINT_UPDATED = '2026-12-03'
 
 export type RealLane = 'owner' | 'system' | 'dancer'
 export type RealPhase = 'appears' | 'find' | 'ask' | 'review' | 'run' | 'dupes' | 'faces' | 'trust'
@@ -65,8 +65,8 @@ export const realSteps: BpStep<RealLane, RealPhase>[] = [
     note: 'After answering, create an account (or press “That’s me” in the answer email) and, while nobody runs the page, it is theirs at once — no review. Whoever holds the link becomes owner.' },
 
   // Review
-  { id: 'queue', phase: 'review', lane: 'system', name: 'Claim waits for an admin', status: 'partial', marks: ['wait', 'silent'], route: '/admin/claims', code: 'business.listClaims · admin badge',
-    note: 'Claims and reclaims land in Admin → Claims with a count badge in the admin nav. No email to admins, no age shown in the nav, nothing chases an old claim.' },
+  { id: 'queue', phase: 'review', lane: 'system', name: 'Claim waits for an admin', status: 'partial', marks: ['wait'], route: '/admin/claims', code: 'business.listClaims · admin badge · notifyAdmins',
+    note: 'Claims and reclaims land in Admin → Claims with a count badge in the admin nav, and every WeDance admin gets an email when one arrives (notifyAdmins, RAZ-1104) — again when it comes back from “more info” or a rejection, not when the same pending claim is edited. The nav still shows no age, and nothing chases a claim that sits.' },
   { id: 'check', phase: 'review', lane: 'system', name: 'Check it’s them', status: 'partial', marks: ['manual'], route: '/admin/claims', code: 'business.decideClaim',
     note: 'The admin reads the message and evidence and checks by hand — DMs the Instagram account, opens the website. Approve, reject, or “ask for more info” (emails the claimant, back to the queue on resend). Reclaim can take the old team off.' },
   { id: 'make-owner', phase: 'review', lane: 'system', name: '“Make owner”', status: 'partial', marks: ['manual'], route: '/admin/users', code: 'admin.addPageOwner · dismissSuggestion',
@@ -111,8 +111,8 @@ export const realGaps: BpGap[] = [
     fix: 'Email each suggested owner once: “Your page X is on WeDance — is it yours?” with a sign-in link that claims it. A v3-own suggestion whose email signs in becomes owner without review; v3-team / v3-creator go to the claims queue pre-filled.',
     steps: ['suggest', 'nobody-tells', 'find-self', 'make-owner'] },
   { title: 'Claims wait on a person, checked by hand',
-    why: 'Every claim sits in Admin → Claims until an admin opens it, with no email and no age, and the check itself is a DM or a website visit done outside WeDance.',
-    fix: 'Prove it in one step: “Claim with Instagram” — the Meta login (#501, already built for connecting) returns the account, and when it matches the page’s Instagram link (main or alias) the claim is approved on the spot (once the Meta app is out of dev mode). Email admins a daily digest of claims older than a day.',
+    why: 'A new claim emails the WeDance admins (RAZ-1104), then sits in Admin → Claims until someone opens it. The nav shows no age, and the check itself is a DM or a website visit done outside WeDance.',
+    fix: 'Prove it in one step: “Claim with Instagram” — the Meta login (#501, already built for connecting) returns the account, and when it matches the page’s Instagram link (main or alias) the claim is approved on the spot (once the Meta app is out of dev mode). Show how long a claim has waited, and chase one that is still open after a day.',
     steps: ['claim', 'queue', 'check', 'decision'] },
   { title: 'Whoever holds the link becomes owner',
     why: 'An organiser’s /confirm link hands an unclaimed page to whoever creates an account from it, unchecked. A forwarded link or a typo’d email makes the wrong person owner, and dancers can’t tell.',

@@ -823,6 +823,24 @@ export async function sendMeetMatchEmail(params: {
 }
 
 /**
+ * Tell a WeDance admin that something is waiting in Admin (a claim, a video,
+ * a community group). Logged instead of sent when Resend isn't configured.
+ */
+export async function sendAdminNoticeEmail(params: { to: string; subject: string; html: string }) {
+  const config = useRuntimeConfig()
+  if (!config.resendApiKey) {
+    console.log(`\n✉️  ${params.to}: ${params.subject}\n`)
+    return
+  }
+  await getResend().emails.send({
+    from: config.resendFromEmail || 'WeDance <noreply@wedance.vip>',
+    to: params.to,
+    subject: params.subject,
+    html: params.html,
+  })
+}
+
+/**
  * The morning after a booked meetup (RAZ-1071): "How was it with Mary?"
  * The HTML is built in shared/utils/ritual.ts so the on-screen preview and the
  * sent mail say the same thing. Logged instead of sent when Resend isn't configured.

@@ -11,6 +11,7 @@ import { parseInstagramHandle, handleFromInstagram, instagramUrl } from '../../.
 import { handleError } from '../../../shared/utils/handle'
 import { grant, logAccess, assertProfileGranted, notManagedError, onlyGranted, type GrantCtx } from '../../utils/profileAccess'
 import { notifyDecision, notifyInfoRequired } from './businessTeam'
+import { claimNeedsAdminEmail, notifyAdmins } from '../../utils/adminNotify'
 import { addProfileToOwnGrant } from '../../oauth/grants'
 import { profileGroup, trackServer } from '../../utils/posthog'
 import { mergeProfile, moveHandleRefs, undoMerge } from '../../utils/mergeProfiles'
@@ -239,6 +240,8 @@ export const businessRouter = router({
       if (m) {
         throw new TRPCError({ code: 'CONFLICT', message: 'Someone already manages this profile. Contact us if that’s wrong.' })
       }
+      const [prior] = await ctx.db.select({ status: profileClaims.status }).from(profileClaims)
+        .where(and(eq(profileClaims.profileId, p.id), eq(profileClaims.dancerId, ctx.dancerId))).limit(1)
       // One request per person per profile; a rejected or info_required one can be re-sent.
       await ctx.db
         .insert(profileClaims)
@@ -257,6 +260,17 @@ export const businessRouter = router({
         })
       await logAccess(ctx.db, { profileId: p.id, actorId: ctx.dancerId, subjectId: ctx.dancerId, action: 'requested', role: 'owner', note: 'claim' })
       trackServer(ctx, 'profile_claim_requested', { profile: p.username, profile_type: p.type, evidence_type: input.evidenceType, ...profileGroup(p.username) })
+      if (claimNeedsAdminEmail('claim', prior?.status ?? null)) {
+        const [who] = await ctx.db.select({ name: dancers.name }).from(dancers).where(eq(dancers.id, ctx.dancerId))
+        const first = (who?.name ?? '').trim().split(/\s+/)[0] || 'Someone'
+        const sent = await notifyAdmins(ctx.db, {
+          queue: 'claim',
+          kind: 'claim',
+          title: p.name,
+          line: `${first} asked to claim @${p.username}.`,
+        }, ctx.dancerId)
+        if (sent.emailed) trackServer(ctx, 'admin_notified', { queue: 'claim', emailed: sent.emailed })
+      }
       return { requested: true }
     }),
 
